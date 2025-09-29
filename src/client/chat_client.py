@@ -304,6 +304,8 @@ class ChatClient:
         """
         try:
             encoded_data = encode_message(message)
+            # [22]. Gửi message đã encode tới server qua TCP
+            # [33]. Gửi leave message tới server
             self.client_socket.sendall(encoded_data)
             
             self.logger.debug(f"Sent: {message.type.value} - {message.content[:50]}...")
@@ -322,12 +324,6 @@ class ChatClient:
         + Gọi self.send_message() để gửi message tới server
     """
     def handle_user_input(self, user_input: str):
-        """
-        Xử lý input từ user
-        
-        Args:
-            user_input: Input string từ user
-        """
         if not user_input.strip():
             return
         # [20]. Parse command và args
@@ -357,12 +353,13 @@ class ChatClient:
                 colored_print(f"✗ {error_msg}", Colors.RED)
                 return
             
-            # Check if it's private message
+            # Kiểm tra xem có phải private message không -> [19]. Bắt đầu flow gửi private message
             is_private, recipient, actual_content = Protocol.is_private_message(content)
             
             if is_private:
-                # Private message
+                # [20]. Bắt đầu flow gửi private message
                 private_msg = Protocol.create_private_message(self.username, recipient, actual_content)
+                # [21]. Gửi private message tới server
                 self.send_message(private_msg)
             else:
                 # [21]. Public message cho toàn bộ clients trong phòng chat    
@@ -426,6 +423,7 @@ class ChatClient:
         finally:
             self.disconnect()
     
+    # [31]. Function dùng để ngắt kết nối khỏi server một cách graceful
     def disconnect(self):
         """
         Disconnect khỏi server một cách graceful
@@ -433,13 +431,15 @@ class ChatClient:
         if not self.running:
             return
             
-        self.running = False
-        self.connected = False
+        self.running = False # Đánh dấu client không chạy nữa
+        self.connected = False # Đánh dấu client không còn kết nối
         
         try:
             # Gửi leave message nếu còn kết nối
             if self.client_socket and self.username:
+                # [32]. Tạo leave message
                 leave_msg = Protocol.create_leave_message(self.username)
+                # [33]. Gửi leave message tới server
                 self.send_message(leave_msg)
             
             # Close socket

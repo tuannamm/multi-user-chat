@@ -42,7 +42,8 @@ class ChatServer:
         self.running = False
 
         # Quản lý clients: {username: ClientHandler}
-        self.clients: Dict[str, ClientHandler] = {}
+        # Danh sách clients hiện tại đang kết nối đến server
+        self.clients: Dict[str, ClientHandler] = {} 
         self.clients_lock = threading.RLock()  # Reentrant lock cho thread safety
 
         # Logging setup
@@ -215,8 +216,11 @@ class ChatServer:
         + Gửi message tới user
     """
     def send_user_list(self, username: str):
+        # [21]. Lấy danh sách users hiện tại
         user_list = self.get_client_list()
+        # [22]. Tạo user list message
         user_list_msg = Protocol.create_user_list_message(user_list)
+        # [23]. Gửi message tới user
         self.send_message_to_user(username, user_list_msg)
 
     """
@@ -247,18 +251,21 @@ class ChatServer:
             message: ChatMessage cần broadcast
             exclude_user: Username cần loại trừ (không gửi tới)
         """
-        # Lưu vào history
+        # [27]. Lưu vào history
         self._add_to_history(message)
 
-        # Broadcast tới tất cả clients
+        # [28]. Broadcast tới tất cả clients
         with self.clients_lock:
             failed_clients = []
 
             for username, client_handler in self.clients.items():
+                # [29]. Kiểm tra exclude_user
                 if exclude_user and username == exclude_user:
-                    continue
+                    continue # skip user này
 
+                # [30].Vì exclude_user = None cho public message -> gửi tới tất cả clients, bao gồm cả người gửi
                 try:
+                    # [29] [30]. Gửi message tới từng client -> Kết thúc flow send message public
                     client_handler.send_message(message)
                 except Exception as e:
                     self.logger.error(f"Failed to send message to {username}: {e}")
@@ -308,17 +315,19 @@ class ChatServer:
         """
         try:
             if message.type == MessageType.PUBLIC:
-                # Public message - broadcast tới tất cả (bao gồm cả người gửi)
+                # [26]. Public message - broadcast tới tất cả (bao gồm cả người gửi)
                 self.broadcast_message(message)
                 colored_print(f"📢 {sender_username}: {message.content[:50]}...", Colors.BLUE)
 
+            # [22]. Xử lý private message
             elif message.type == MessageType.PRIVATE:
-                # Private message - gửi tới recipient và echo lại cho sender
+                # [23]. Kiểm tra recipient có tồn tại không
                 if message.recipient:
+                    # [24]. Gửi private message tới recipient
                     sent = self.send_message_to_user(message.recipient, message)
                     if sent:
                         colored_print(f"📩 {sender_username} -> {message.recipient}: {message.content[:30]}...", Colors.MAGENTA)
-                        # Echo lại nội dung private message cho chính người gửi
+                        # [26]. Gửi lại cho chính người gửi
                         self.send_message_to_user(sender_username, message)
                     else:
                         # User không tồn tại
@@ -329,8 +338,19 @@ class ChatServer:
                         self.send_message_to_user(sender_username, error_msg)
 
             elif message.type == MessageType.LIST_USERS:
-                # Gửi danh sách users
+                # [20]. Gửi message danh sách users online
                 self.send_user_list(sender_username)
+
+            elif message.type == MessageType.LEAVE:
+                # Handle LEAVE message - client yêu cầu disconnect
+                self.logger.info(f"Client {sender_username} sent LEAVE message")
+                colored_print(f"👋 {sender_username} đã gửi yêu cầu rời phòng", Colors.YELLOW)
+                
+                # Remove client và broadcast notification
+                self.remove_client(sender_username)
+                
+                # Không cần gửi response vì client sẽ đóng kết nối
+                return
 
             else:
                 self.logger.warning(f"Unknown message type from {sender_username}: {message.type}")

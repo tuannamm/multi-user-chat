@@ -44,6 +44,7 @@ class ClientHandler:
         self.username: Optional[str] = None
         self.authenticated = False
         self.running = False
+        self.client_removed = False  # Flag để tránh double removal
 
         # Buffer để lưu partial messages
         self.receive_buffer = ""
@@ -159,16 +160,17 @@ class ClientHandler:
 
     """
         Main loop nhận messages từ client
-        Chạy trong thread riêng biệt
+        Chạy trong thread riêng biệt, chạy liên tục cho đến khi client disconnect hoặc lỗi (running = False)
+        Những step nhận message: [23]
     """
     def _receive_messages(self):
         while self.running:
             try:
-                # Nhận data từ client
+                # Nhận data từ socket
                 raw_data = self.client_socket.recv(Protocol.BUFFER_SIZE)
 
+                # Nếu không nhận được data -> client đã đóng connection -> thoát loop
                 if not raw_data:
-                    # Client closed connection
                     self.logger.info(f"Client {self.username} closed connection")
                     break
 
@@ -177,14 +179,21 @@ class ClientHandler:
 
                 # Add to buffer
                 with self.buffer_lock:
-                    self.receive_buffer += data_str
+                    self.receive_buffer += data_str # ghép dữ liệu mới nhận vào buffer
 
                     # Process complete messages (separated by MESSAGE_DELIMITER)
+                    """
+                        Một message có thể chưa tới hết (vì TCP không đảm bảo phân gói đúng ranh giới).
+                        Giải pháp: lưu dữ liệu vào buffer, chỉ khi thấy MESSAGE_DELIMITER (ví dụ \n hoặc ;) thì mới cắt ra 1 message hoàn chỉnh.
+                        split(..., 1) đảm bảo chỉ cắt message đầu tiên, phần còn lại để lại buffer.
+                        strip() để loại bỏ khoảng trắng/thừa
+                    """
                     while Protocol.MESSAGE_DELIMITER in self.receive_buffer:
                         message_str, self.receive_buffer = self.receive_buffer.split(Protocol.MESSAGE_DELIMITER, 1)
                         message_str = message_str.strip()
 
                         if message_str:
+                            # [25]. Xử lý message nhận được
                             self._process_message(message_str)
 
             except socket.error as e:
@@ -195,6 +204,10 @@ class ClientHandler:
                 self.logger.error(f"Error receiving from {self.username}: {e}")
                 break
 
+    """
+        Xử lý một message nhận được từ client
+        Các bước xử lý message: [25] 
+    """
     def _process_message(self, message_str: str):
         """
         Process một message từ client
@@ -203,7 +216,7 @@ class ClientHandler:
             message_str: Raw message string từ client
         """
         try:
-            # Parse message
+            # [25]. Parse message
             message = ChatMessage.from_json(message_str)
 
             # Validate sender
@@ -214,10 +227,18 @@ class ClientHandler:
             # Log received message
             self.logger.debug(f"Received from {self.username}: {message.type.value} - {message.content[:50]}...")
 
-            # Handle different message types
+            # [26]. Handle different message types (đẩy message lên server xử lý)
             if message.type in [MessageType.PUBLIC, MessageType.PRIVATE, MessageType.LIST_USERS]:
                 # Forward to server để xử lý
                 self.server.handle_message(self.username, message)
+            elif message.type == MessageType.LEAVE:
+                # Handle LEAVE message
+                self.logger.info(f"Processing LEAVE message from {self.username}")
+                self.server.handle_message(self.username, message)
+                # Set flag để tránh double removal trong disconnect()
+                self.client_removed = True
+                # Stop processing để cho phép graceful shutdown
+                self.running = False
             else:
                 self.logger.warning(f"Unsupported message type from {self.username}: {message.type}")
 
@@ -248,9 +269,10 @@ class ClientHandler:
         self.running = False
 
         try:
-            # Remove client from server nếu đã authenticated
-            if self.authenticated and self.username:
+            # Remove client from server nếu đã authenticated và chưa được remove
+            if self.authenticated and self.username and not self.client_removed:
                 self.server.remove_client(self.username)
+                self.client_removed = True
 
             # Close socket
             self.client_socket.close()
