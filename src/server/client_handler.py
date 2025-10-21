@@ -18,6 +18,48 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from common.protocol import MessageType, ChatMessage, Protocol, encode_message, decode_message
 from common.utils import setup_logging, Colors, colored_print
 
+# Index Map Emojis
+EMOJI_MAP = {
+    # Cảm xúc cơ bản
+    ":)": "😊",     # Mặt cười
+    ":(": "😞",     # Mặt buồn
+    ":D": "😁",     # Cười toe toét
+    ";)": "😉",     # Nháy mắt
+    ":P": "😜",     # Lè lưỡi
+    ":|": "😐",     # Mặt trung lập
+    ":O": "😮",     # Ngạc nhiên
+    "XD": "😆",     # Cười chảy nước mắt
+    
+    # Phản ứng
+    "^^": "😄",     # Cười mỉm
+    "o.O": "🤨",    # Nghi ngờ, nhướng mày
+    "T_T": "😭",    # Khóc lớn
+    "8)": "😎",     # Đeo kính râm
+    "O_o": "😳",    # Ngượng ngùng/Sốc
+    
+    # Tình yêu và Hành động
+    "<3": "❤️",    # Trái tim
+    "</3": "💔",   # Trái tim tan vỡ
+    ":*": "😘",     # Hôn
+    "ok": "👌",     # OK tay
+    "yey": "🥳",    # Ăn mừng
+    "hi": "👋",     # Chào tay
+    "bye": "👋",    # Tạm biệt
+    
+    # Các biểu tượng
+    "(y)": "👍",    # Thích (Like)
+    "(n)": "👎",    # Không thích (Dislike)
+    ":fire:": "🔥", # Lửa/Tuyệt vời
+    ":star:": "⭐", # Ngôi sao
+    ":bell:": "🔔", # Chuông
+    
+    # Đồ ăn và Địa điểm (cho vui)
+    ":pizza:": "🍕", 
+    ":coffee:": "☕",
+    ":house:": "🏠",
+    ":car:": "🚗"
+}
+
 # Avoid circular import
 if TYPE_CHECKING:
     from .chat_server import ChatServer
@@ -224,6 +266,23 @@ class ClientHandler:
                 self.logger.warning(f"Message sender mismatch: {message.sender} vs {self.username}")
                 return
 
+            # --- START: LOGIC XỬ LÝ EMOJI ---
+            if message.type in [MessageType.PUBLIC, MessageType.PRIVATE]:
+                original_content = message.content
+                processed_content = original_content
+                
+                # Áp dụng thay thế Emoji
+                for text, emoji in EMOJI_MAP.items():
+                    processed_content = processed_content.replace(text, emoji)
+                
+                # Cập nhật nội dung của đối tượng message trước khi gửi lên server
+                message.content = processed_content
+
+                # Ghi log sự thay đổi (Tùy chọn)
+                if original_content != processed_content:
+                    self.logger.debug(f"Emoji replaced: '{original_content[:30]}...' -> '{processed_content[:30]}...'")
+            # --- END: LOGIC XỬ LÝ EMOJI ---
+
             # Log received message
             self.logger.debug(f"Received from {self.username}: {message.type.value} - {message.content[:50]}...")
 
@@ -235,16 +294,13 @@ class ClientHandler:
                 # Handle LEAVE message
                 self.logger.info(f"Processing LEAVE message from {self.username}")
                 self.server.handle_message(self.username, message)
-                # Set flag để tránh double removal trong disconnect()
                 self.client_removed = True
-                # Stop processing để cho phép graceful shutdown
                 self.running = False
             else:
                 self.logger.warning(f"Unsupported message type from {self.username}: {message.type}")
 
         except Exception as e:
             self.logger.error(f"Error processing message from {self.username}: {e}")
-            # Gửi error message về client
             error_msg = Protocol.create_error_message("SERVER", "Lỗi xử lý tin nhắn")
             self.send_message(error_msg)
 

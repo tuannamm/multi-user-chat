@@ -8,6 +8,11 @@
   --success: #10b981;
   --warning: #f59e0b;
   --error: #ef4444;
+
+  /* Định nghĩa màu cho Chat Bubble */
+  --bubble-me: var(--success); /* Xanh lá */
+  --bubble-other: #1f2937; /* Màu nền panel */
+  --private-border: #c084fc; /* Màu tím */
 }
 
 * { box-sizing: border-box; }
@@ -71,14 +76,92 @@ body {
   display: grid;
   grid-template-rows: 1fr auto;
 }
+
+/* --- KHU VỰC TIN NHẮN (MESSAGES LOGIC) --- */
 .messages {
   padding: 12px;
   overflow: auto;
 }
-.msg { margin: 8px 0; }
-.msg .meta { color: var(--muted); font-size: 12px; }
-.msg .sender { color: var(--success); font-weight: 600; }
-.msg .sender.private { color: #c084fc; }
+
+/* Định nghĩa container cho mỗi tin nhắn */
+.msg {
+  display: flex; /* Bật Flexbox cho hàng tin nhắn */
+  margin: 8px 0;
+  width: 100%;
+  clear: both; /* Quan trọng để tránh chồng chéo khi căn lề */
+}
+
+/* Căn lề phải cho tin nhắn của người dùng hiện tại */
+.current-user-row {
+  justify-content: flex-end;
+}
+
+/* Căn lề trái cho tin nhắn của người khác */
+.other-user-row {
+  justify-content: flex-start;
+}
+
+/* Container Bong bóng (Tạo ra bong bóng thực sự) */
+.message-bubble {
+  max-width: 75%;
+  padding: 10px 14px;
+  border-radius: 18px;
+  word-wrap: break-word;
+  line-height: 1.4;
+  font-size: 14px;
+}
+
+/* Màu Bong bóng của tôi */
+.current-user-row .message-bubble {
+  background: var(--bubble-me);
+  color: var(--text);
+}
+
+/* Màu Bong bóng của người khác */
+.other-user-row .message-bubble {
+  background: var(--bubble-other);
+  color: var(--text);
+}
+
+/* Tên người gửi/Thông báo (Áp dụng cho người khác) */
+.sender-info {
+  display: flex;
+  align-items: flex-end;
+  margin-right: 8px;
+  /* Định vị để căn tên người gửi với bong bóng */
+}
+
+.sender-info .sender-name {
+  color: var(--success);
+  font-weight: 600;
+}
+.sender-info .private-label {
+  color: var(--private-border);
+  font-size: 11px;
+  margin-left: 5px;
+}
+
+/* Định dạng cho tin nhắn Private */
+.message-bubble.private {
+  border: 1px solid var(--private-border);
+  box-shadow: 0 0 5px rgba(192, 132, 252, 0.5);
+}
+
+/* Định dạng cho Metadata/System messages */
+.msg .meta-row {
+  width: 100%;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  margin: 4px 0;
+  font-style: italic;
+}
+
+.msg .meta-row.error {
+  color: var(--error);
+  font-weight: bold;
+}
+/* --- END CHAT LOGIC --- */
 
 .input-row { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #1f2937; }
 .input-row .input { flex: 1; }
